@@ -367,20 +367,30 @@ fn test_auth_bound_timeout_failure() {
             .digest(Digest::SHA_2_256)
             .ec_curve(EcCurve::P_256);
 
-        let KeyMetadata { key, .. } = sec_level
-            .generateKey(
-                &KeyDescriptor {
-                    domain: Domain::APP,
-                    nspace: -1,
-                    alias: Some("auth-bound-timeout-2".to_string()),
-                    blob: None,
-                },
-                None,
-                &params,
-                0,
-                b"entropy",
-            )
-            .context("key generation failed")?;
+        let result = sec_level.generateKey(
+            &KeyDescriptor {
+                domain: Domain::APP,
+                nspace: -1,
+                alias: Some("auth-bound-timeout-2".to_string()),
+                blob: None,
+            },
+            None,
+            &params,
+            0,
+            b"entropy",
+        );
+
+        let Ok(KeyMetadata { key, .. }) = result else {
+            // Some Key{master,Mint} implementations reject an attempt to create a key that has no
+            // valid SID values in it.
+            info!("key generation failed {result:?}, skipping test");
+            writer.send(&BarrierReached {}); // A done.
+            reader.recv(); // wait for B
+            writer.send(&BarrierReached {}); // B done.
+            reader.recv(); // wait for C
+            writer.send(&BarrierReached {}); // C done.
+            return Ok(());
+        };
         info!("A: created auth-timeout key {key:?} bound to sids {bio_fake_sid1}, {bio_fake_sid2}");
 
         // No HATs so cannot create an operation using the key.
