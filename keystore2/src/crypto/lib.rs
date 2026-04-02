@@ -419,7 +419,7 @@ pub fn ec_key_parse_private_key(buf: &[u8]) -> Result<ECKey, Error> {
 }
 
 /// Calls the boringssl EC_KEY_get0_public_key function.
-pub fn ec_key_get0_public_key(key: &ECKey) -> BorrowedECPoint {
+pub fn ec_key_get0_public_key(key: &ECKey) -> BorrowedECPoint<'_> {
     // Safety: The key is valid.
     // This returns a pointer to a key, so we create an immutable variant.
     BorrowedECPoint { data: unsafe { EC_KEY_get0_public_key(key.0) }, phantom: PhantomData }

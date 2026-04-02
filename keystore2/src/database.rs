@@ -296,7 +296,7 @@ pub enum KeyType {
 }
 
 impl ToSql for KeyType {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         Ok(ToSqlOutput::Owned(Value::Integer(match self {
             KeyType::Client => 0,
             KeyType::Super => 1,
@@ -337,7 +337,7 @@ impl From<SecurityLevel> for Uuid {
 }
 
 impl ToSql for Uuid {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         self.0.to_sql()
     }
 }
@@ -373,7 +373,7 @@ pub enum EncryptedBy {
 }
 
 impl ToSql for EncryptedBy {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         match self {
             Self::Password => Ok(ToSqlOutput::Owned(Value::Null)),
             Self::KeyId(id) => id.to_sql(),
@@ -431,7 +431,7 @@ impl DateTime {
 }
 
 impl ToSql for DateTime {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         Ok(ToSqlOutput::Owned(Value::Integer(self.0)))
     }
 }
@@ -493,7 +493,7 @@ enum KeyLifeCycle {
 }
 
 impl ToSql for KeyLifeCycle {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         match self {
             Self::Existing => Ok(ToSqlOutput::Owned(Value::Integer(0))),
             Self::Live => Ok(ToSqlOutput::Owned(Value::Integer(1))),
@@ -527,7 +527,7 @@ enum BlobState {
 }
 
 impl ToSql for BlobState {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         match self {
             Self::Current => Ok(ToSqlOutput::Owned(Value::Integer(0))),
             Self::Superseded => Ok(ToSqlOutput::Owned(Value::Integer(1))),
@@ -779,7 +779,7 @@ impl SubComponentType {
 }
 
 impl ToSql for SubComponentType {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         self.0.to_sql()
     }
 }
@@ -854,7 +854,7 @@ impl BootTime {
 }
 
 impl ToSql for BootTime {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         Ok(ToSqlOutput::Owned(Value::Integer(self.0)))
     }
 }
