@@ -150,14 +150,16 @@ fn test_mldsa_generate_attested() {
     }
 
     let alias = "generated_mldsa_key";
-    let metadata = key_generations::generate_attested_mldsa_key(
+    let Some(metadata) = key_generations::generate_attested_mldsa_key(
         &sl,
         Domain::APP,
         -1,
         Some(alias.to_string()),
         MlDsaVariant::ML_DSA_65,
     )
-    .unwrap();
+    .unwrap() else {
+        return;
+    };
     assert!(metadata.certificateChain.is_some());
 
     let cert_data = metadata.certificate.as_ref().unwrap();
