@@ -973,7 +973,7 @@ impl_summary_enum!(AtomID, 14,
     CRASH_STATS => "CRASH",
     KEYS_PER_UID => "KEYS_PER_UID",
     OPERATION_LATENCY => "OP_LATENCY",
-    KEY_OPERATION_STREAMING_STATS => "KEYOP_STREAMING",
+    KEY_OPERATION_STREAMING_STATS => "KEYOP_STREAM",
 );
 
 impl_summary_enum!(MetricsStorage, 28,
@@ -1075,7 +1075,7 @@ impl_summary_enum!(MetricsOperationType, 7,
     IMPORT_KEY => "IMPKEY",
     IMPORT_WRAPPED_KEY => "IMPWKEY",
     CREATE_OPERATION => "BEGIN",
-    ENTIRE_OPERATION => "OPERATION",
+    ENTIRE_OPERATION => "FULLOP",
 );
 
 /// Convert an argument into a corresponding format clause.  (This is needed because
