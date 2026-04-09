@@ -56,7 +56,7 @@ use std::time::Duration;
 /// Helper macro to time a function call and return a tuple of (Duration, Result).
 #[macro_export]
 macro_rules! timed_call {
-    ($f:expr) => {{
+    ($f:expr_2021) => {{
         let start = std::time::Instant::now();
         let result = $f;
         (start.elapsed(), result)
@@ -280,7 +280,7 @@ fn process_key_creation_event_stats<U>(
         ..Default::default()
     };
 
-    if let Err(ref e) = result {
+    if let Err(e) = result {
         key_creation_with_general_info.error_code = anyhow_error_to_serialized_error(e).0;
     }
 
@@ -1090,7 +1090,7 @@ macro_rules! format_clause {
 /// the enum variants) are set, include the whole bitmask in the output so no
 /// information is lost.
 macro_rules! show_enum_bitmask {
-    {  $v:expr, $enum:ident, $( $variant:ident => $short:literal ),+ $(,)? } => {
+    {  $v:expr_2021, $enum:ident, $( $variant:ident => $short:literal ),+ $(,)? } => {
         {
             let v: i32 = $v;
             let mut displayed_mask = 0i32;

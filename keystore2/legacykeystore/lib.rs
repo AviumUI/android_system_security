@@ -514,14 +514,13 @@ impl LegacyKeystore {
     ) -> Result<bool> {
         let blob = legacy_loader
             .read_legacy_keystore_entry(uid, alias, |ciphertext, iv, tag, _salt, _key_size| {
-                if let Some(key) = SUPER_KEY
+                match SUPER_KEY
                     .read()
                     .unwrap()
                     .get_credential_encrypted_key_by_user_id(uid.owning_user())
                 {
-                    key.decrypt(ciphertext, iv, tag)
-                } else {
-                    Err(Error::sys()).context("No key found for user. Device may be locked.")
+                    Some(key) => key.decrypt(ciphertext, iv, tag),
+                    _ => Err(Error::sys()).context("No key found for user. Device may be locked."),
                 }
             })
             .context("In import_one_legacy_entry: Trying to read legacy keystore entry.")?;

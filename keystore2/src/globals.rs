@@ -342,14 +342,15 @@ pub fn get_keymint_device(
     security_level: &SecurityLevel,
 ) -> Result<(Strong<dyn IKeyMintDevice>, KeyMintHardwareInfo, Uuid)> {
     let mut devices_map = KEY_MINT_DEVICES.lock().unwrap();
-    if let Some((dev, hw_info, uuid)) = devices_map.dev_by_sec_level(security_level) {
-        Ok((dev, hw_info, uuid))
-    } else {
-        let (dev, hw_info) =
-            connect_keymint(security_level).context(ks_err!("Cannot connect to Keymint"))?;
-        devices_map.insert(*security_level, dev, hw_info);
-        // Unwrap must succeed because we just inserted it.
-        Ok(devices_map.dev_by_sec_level(security_level).unwrap())
+    match devices_map.dev_by_sec_level(security_level) {
+        Some((dev, hw_info, uuid)) => Ok((dev, hw_info, uuid)),
+        _ => {
+            let (dev, hw_info) =
+                connect_keymint(security_level).context(ks_err!("Cannot connect to Keymint"))?;
+            devices_map.insert(*security_level, dev, hw_info);
+            // Unwrap must succeed because we just inserted it.
+            Ok(devices_map.dev_by_sec_level(security_level).unwrap())
+        }
     }
 }
 
@@ -361,10 +362,9 @@ pub fn get_keymint_dev_by_uuid(
     uuid: &Uuid,
 ) -> Result<(Strong<dyn IKeyMintDevice>, KeyMintHardwareInfo)> {
     let devices_map = KEY_MINT_DEVICES.lock().unwrap();
-    if let Some((dev, hw_info, _)) = devices_map.dev_by_uuid(uuid) {
-        Ok((dev, hw_info))
-    } else {
-        Err(Error::sys()).context(ks_err!("No KeyMint instance found."))
+    match devices_map.dev_by_uuid(uuid) {
+        Some((dev, hw_info, _)) => Ok((dev, hw_info)),
+        _ => Err(Error::sys()).context(ks_err!("No KeyMint instance found.")),
     }
 }
 
