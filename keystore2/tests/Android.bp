@@ -63,7 +63,7 @@ rust_test {
         "libhex",
         "liblog_rust",
         "libkeystore2_flags_rust",
-        "libnix",
+        "libnix_0_29_0",
         "libopenssl",
         "librustutils",
         "libserde",
