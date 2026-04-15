@@ -759,8 +759,17 @@ impl KeyEntry {
     pub fn pure_cert(&self) -> bool {
         self.pure_cert
     }
-    /// This returns true if the entry corresponds to an attested key.
-    /// A key is considered attested if it has an associated certificate chain.
+    /// Returns whether the entry corresponds to an attested key.
+    /// Important: This function does NOT cover the case of a user-provided
+    /// "attestKey" parameter where the key indicated by that parameter has the
+    /// purpose "ATTEST_KEY". In that case, the attested key does not have a
+    /// certificate chain even though it is attested and this function will
+    /// (incorrectly) return false. Instead, the attested key has a single
+    /// certificate signed by the "attestKey" key. In all other cases, a key is
+    /// attested iff it has a certificate chain. This "approximation" is
+    /// considered acceptable in the context of Keystore metrics because purpose
+    /// "ATTEST_KEY" accounts for a very small proportion of keys in the wild.
+    /// This function may not be suitable for use in other contexts.
     pub fn is_attested(&self) -> bool {
         self.cert_chain.is_some()
     }
