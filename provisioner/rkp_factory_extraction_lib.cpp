@@ -104,6 +104,7 @@ CborResult<Array> composeCertificateRequestV1(const ProtectedData& protectedData
         return {nullptr, errMsg};
     }
 
+    // Unverified device info is not needed for device uploads, so we just add an empty map.
     Array deviceInfo = Array().add(parsedVerifiedDeviceInfo.moveValue()).add(Map());
 
     auto certificateRequest = std::make_unique<Array>();
