@@ -399,7 +399,7 @@ pub fn map_ks_error<T>(r: BinderResult<T>) -> Result<T, Error> {
 /// Check for a specific KeyMint error.
 #[macro_export]
 macro_rules! expect_km_error {
-    { $result:expr, $want:expr } => {
+    { $result:expr_2021, $want:expr_2021 } => {
         match $result {
             Ok(_) => return Err(format!(
                 "{}:{}: Expected KeyMint error {:?}, found success",

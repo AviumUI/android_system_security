@@ -72,12 +72,15 @@ fn configure_logging() -> Result<()> {
 }
 
 fn get_socket(path: &Path) -> Result<UnixListener> {
-    if let Err(e) = remove_file(path) {
-        if e.kind() != ErrorKind::NotFound {
-            return Err(e).context(format!("Removing old socket: {}", path.display()));
+    match remove_file(path) {
+        Err(e) => {
+            if e.kind() != ErrorKind::NotFound {
+                return Err(e).context(format!("Removing old socket: {}", path.display()));
+            }
         }
-    } else {
-        info!("Deleted old {}", path.display());
+        _ => {
+            info!("Deleted old {}", path.display());
+        }
     }
     UnixListener::bind(path)
         .with_context(|| format!("In get_socket: binding socket to {}", path.display()))

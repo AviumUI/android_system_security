@@ -369,13 +369,12 @@ impl KeystoreSecurityLevel {
                         }
                         v @ Err(Error::Km(ErrorCode::INVALID_KEY_BLOB)) => {
                             if let Some((key_id, _)) = key_properties {
-                                if let Ok(Some(key)) =
-                                    DB.with(|db| db.borrow_mut().load_key_descriptor(key_id))
-                                {
+                                match DB.with(|db| db.borrow_mut().load_key_descriptor(key_id))
+                                { Ok(Some(key)) => {
                                     log_key_integrity_violation(&key);
-                                } else {
+                                } _ => {
                                     error!("Failed to load key descriptor for audit log");
-                                }
+                                }}
                             }
                             return v;
                         }
@@ -884,10 +883,10 @@ impl KeystoreSecurityLevel {
         authenticators: &[AuthenticatorSpec],
     ) -> Result<KeyMetadata> {
         let wrapped_data: &[u8] = match key {
-            KeyDescriptor { domain: Domain::APP, blob: Some(ref blob), alias: Some(_), .. }
-            | KeyDescriptor {
-                domain: Domain::SELINUX, blob: Some(ref blob), alias: Some(_), ..
-            } => blob,
+            KeyDescriptor { domain: Domain::APP, blob: Some(blob), alias: Some(_), .. }
+            | KeyDescriptor { domain: Domain::SELINUX, blob: Some(blob), alias: Some(_), .. } => {
+                blob
+            }
             _ => {
                 return Err(error::Error::Km(ErrorCode::INVALID_ARGUMENT)).context(ks_err!(
                     "Alias and blob must be specified and domain must be APP or SELINUX. {:?}",
@@ -1088,10 +1087,9 @@ impl KeystoreSecurityLevel {
             f,
             |upgraded_blob| {
                 let _wp = wd::watch("Calling store_rkpd_attestation_key()");
-                if let Err(e) = store_rkpd_attestation_key(&rpc_name, key_blob, upgraded_blob) {
-                    Err(wrapped_rkpd_error_to_ks_error(&e)).context(format!("{e:?}"))
-                } else {
-                    Ok(())
+                match store_rkpd_attestation_key(&rpc_name, key_blob, upgraded_blob) {
+                    Err(e) => Err(wrapped_rkpd_error_to_ks_error(&e)).context(format!("{e:?}")),
+                    _ => Ok(()),
                 }
             },
         )
