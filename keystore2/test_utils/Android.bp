@@ -34,7 +34,7 @@ rust_defaults {
         "libcxx",
         "libkeystore2_selinux",
         "liblog_rust",
-        "libnix_0_29_0",
+        "libnix",
         "librand",
         "librustutils",
         "libserde",
