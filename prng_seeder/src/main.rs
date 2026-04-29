@@ -134,7 +134,7 @@ fn setup() -> Result<(ConditionerBuilder, UnixListener)> {
         cli.retry_interval_ms
     };
     // SAFETY: nobody has taken ownership of the inherited FDs yet.
-    unsafe { rustutils::inherited_fd::init_once() }
+    unsafe { command_fds::inherited::init_inherited_fds() }
         .context("In setup, failed to own inherited FDs")?;
     // SAFETY: Nothing else sets the signal handler, so either it was set here or it is the default.
     unsafe { signal::signal(signal::Signal::SIGPIPE, signal::SigHandler::SigIgn) }
