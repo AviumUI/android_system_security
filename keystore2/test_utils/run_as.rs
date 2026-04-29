@@ -35,7 +35,6 @@ use nix::unistd::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::marker::PhantomData;
-use std::os::fd::AsRawFd;
 use std::os::fd::OwnedFd;
 
 /// Newtype string error, which can be serialized and transferred out from a sub-process.
@@ -145,7 +144,7 @@ struct PipeReader(OwnedFd);
 
 impl Read for PipeReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let bytes = nix_read(self.0.as_raw_fd(), buf)?;
+        let bytes = nix_read(&self.0, buf)?;
         Ok(bytes)
     }
 }
