@@ -125,12 +125,11 @@ impl RemProvState {
                 Err(e) => {
                     if self.is_rkp_only() {
                         let ks_error = wrapped_rkpd_error_to_ks_error(&e);
-                        if let Error::Rc(response_code) = ks_error {
-                            if response_code != ResponseCode::BACKEND_BUSY {
-                                error!("Failed to get rkpd key: {e:?}");
-                            }
-                            return Err(ks_error).context(format!("{e:?}"));
+                        match &ks_error {
+                            Error::Rc(ResponseCode::BACKEND_BUSY) => {}
+                            _ => error!("Failed to get rkpd key: {e:?}"),
                         }
+                        return Err(ks_error).context(format!("{e:?}"));
                     }
                     warn!("Failed to get rkpd key: {e:?}");
                     log_rkp_error_stats(
