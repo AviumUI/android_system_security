@@ -373,14 +373,9 @@ impl LegacyKeystore {
     fn delete_namespace(&self, domain: Domain, namespace: i64) -> Result<()> {
         let uid = match domain {
             Domain::APP => AppUid(namespace),
-            Domain::SELINUX => {
-                if namespace == Self::WIFI_NAMESPACE {
-                    // Namespace WIFI gets mapped to AID_WIFI.
-                    Self::AID_WIFI
-                } else {
-                    // Nothing to do for any other namespace.
-                    return Ok(());
-                }
+            Domain::SELINUX if namespace == Self::WIFI_NAMESPACE => {
+                // Namespace WIFI gets mapped to AID_WIFI.
+                Self::AID_WIFI
             }
             _ => return Ok(()),
         };
