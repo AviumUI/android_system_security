@@ -16,6 +16,7 @@
 
 #include "StatsReporter.h"
 #include <android-base/logging.h>
+#include <filesystem>
 #include <stdlib.h>
 #include <string>
 #include <sys/stat.h>

@@ -171,7 +171,7 @@ impl DB {
         self.with_transaction(TransactionBehavior::Immediate, |tx| {
             tx.execute(
                 "DELETE FROM profiles WHERE cast ( ( owner/? ) as int) = ?;",
-                params![rustutils::users::AID_USER_OFFSET, user_id.0],
+                params![rustutils::android::users::AID_USER_OFFSET, user_id.0],
             )
             .context("In remove_uid: Failed to delete.")
         })?;
@@ -373,14 +373,9 @@ impl LegacyKeystore {
     fn delete_namespace(&self, domain: Domain, namespace: i64) -> Result<()> {
         let uid = match domain {
             Domain::APP => AppUid(namespace),
-            Domain::SELINUX => {
-                if namespace == Self::WIFI_NAMESPACE {
-                    // Namespace WIFI gets mapped to AID_WIFI.
-                    Self::AID_WIFI
-                } else {
-                    // Nothing to do for any other namespace.
-                    return Ok(());
-                }
+            Domain::SELINUX if namespace == Self::WIFI_NAMESPACE => {
+                // Namespace WIFI gets mapped to AID_WIFI.
+                Self::AID_WIFI
             }
             _ => return Ok(()),
         };
@@ -514,14 +509,13 @@ impl LegacyKeystore {
     ) -> Result<bool> {
         let blob = legacy_loader
             .read_legacy_keystore_entry(uid, alias, |ciphertext, iv, tag, _salt, _key_size| {
-                if let Some(key) = SUPER_KEY
+                match SUPER_KEY
                     .read()
                     .unwrap()
                     .get_credential_encrypted_key_by_user_id(uid.owning_user())
                 {
-                    key.decrypt(ciphertext, iv, tag)
-                } else {
-                    Err(Error::sys()).context("No key found for user. Device may be locked.")
+                    Some(key) => key.decrypt(ciphertext, iv, tag),
+                    _ => Err(Error::sys()).context("No key found for user. Device may be locked."),
                 }
             })
             .context("In import_one_legacy_entry: Trying to read legacy keystore entry.")?;
@@ -668,23 +662,31 @@ mod db_test {
             .expect("Failed to open database.");
 
         // Insert three entries for owner 2.
-        db.put(AppUid(2 + 2 * rustutils::users::AID_USER_OFFSET as i64), "test1", TEST_BLOB1)
-            .expect("Failed to insert test1.");
-        db.put(AppUid(4 + 2 * rustutils::users::AID_USER_OFFSET as i64), "test2", TEST_BLOB2)
-            .expect("Failed to insert test2.");
+        db.put(
+            AppUid(2 + 2 * rustutils::android::users::AID_USER_OFFSET as i64),
+            "test1",
+            TEST_BLOB1,
+        )
+        .expect("Failed to insert test1.");
+        db.put(
+            AppUid(4 + 2 * rustutils::android::users::AID_USER_OFFSET as i64),
+            "test2",
+            TEST_BLOB2,
+        )
+        .expect("Failed to insert test2.");
         db.put(AppUid(3), "test3", TEST_BLOB3).expect("Failed to insert test3.");
 
         db.remove_user(AndroidUserId(2)).expect("Failed to remove user 2");
 
         assert_eq!(
             Vec::<String>::new(),
-            db.list(AppUid(2 + 2 * rustutils::users::AID_USER_OFFSET as i64))
+            db.list(AppUid(2 + 2 * rustutils::android::users::AID_USER_OFFSET as i64))
                 .expect("Failed to list entries.")
         );
 
         assert_eq!(
             Vec::<String>::new(),
-            db.list(AppUid(4 + 2 * rustutils::users::AID_USER_OFFSET as i64))
+            db.list(AppUid(4 + 2 * rustutils::android::users::AID_USER_OFFSET as i64))
                 .expect("Failed to list entries.")
         );
 

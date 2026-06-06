@@ -19,7 +19,7 @@
 //! certificate chains signed by some root authority and stored in a keystore SQLite
 //! DB.
 
-use crate::error::wrapped_rkpd_error_to_ks_error;
+use crate::error::{wrapped_rkpd_error_to_ks_error, Error};
 use crate::globals::get_remotely_provisioned_component_name;
 use crate::ks_err;
 use crate::metrics_store::log_rkp_error_stats;
@@ -32,11 +32,12 @@ use android_hardware_security_keymint::aidl::android::hardware::security::keymin
 use android_security_metrics::aidl::android::security::metrics::RkpError::RkpError as MetricsRkpError;
 use android_security_rkp_aidl::aidl::android::security::rkp::RemotelyProvisionedKey::RemotelyProvisionedKey;
 use android_system_keystore2::aidl::android::system::keystore2::{
-    Domain::Domain, KeyDescriptor::KeyDescriptor,
+    Domain::Domain, KeyDescriptor::KeyDescriptor, ResponseCode::ResponseCode,
 };
 use anyhow::{Context, Result};
 use keystore2_crypto::parse_subject_from_certificate;
 use log::{error, warn};
+use static_assertions::const_assert;
 
 /// Contains helper functions to check if remote provisioning is enabled on the system and, if so,
 /// to assign and retrieve attestation keys and certificate chains.
@@ -60,22 +61,45 @@ impl RemProvState {
             _ => return default_value,
         };
 
-        rustutils::system_properties::read_bool(property_name, default_value)
+        rustutils::android::system_properties::read_bool(property_name, default_value)
             .unwrap_or(default_value)
     }
 
+    fn is_rkp_enabled(&self) -> bool {
+        let property_name = "remote_provisioning.hostname";
+        match rustutils::android::system_properties::read(property_name) {
+            Ok(Some(value)) => !value.is_empty(),
+            _ => false,
+        }
+    }
+
     fn is_asymmetric_key(&self, params: &[KeyParameter]) -> bool {
+        // Force a compilation failure if the number of Algorithm AIDL enum
+        // variants changes. Since the enum backing is i32, we can't have an
+        // exhaustive match, so we instead expect a certain number of variants.
+        // When variants are added (or removed), enum_values().len() will change
+        // and the below assertion will fail at compile time. This isn't perfect
+        // since the compilation failure can be resolved by simply updating the
+        // value of EXPECTED_VARIANTS without updating the "match" statement
+        // below, but it's a good first line of defense.
+        const EXPECTED_VARIANTS: usize = 6; // RSA, EC, ML_DSA, AES, TRIPLE_DES, HMAC
+        const ACTUAL_VARIANTS: usize = Algorithm::enum_values().len();
+
+        // If this fails, it means one or more Algorithm AIDL enum variants must
+        // be added to (or removed from) the "match" statement below.
+        const_assert!(ACTUAL_VARIANTS == EXPECTED_VARIANTS);
+
         params.iter().any(|kp| {
-            matches!(
-                kp,
-                KeyParameter {
-                    tag: Tag::ALGORITHM,
-                    value: KeyParameterValue::Algorithm(Algorithm::RSA)
-                } | KeyParameter {
-                    tag: Tag::ALGORITHM,
-                    value: KeyParameterValue::Algorithm(Algorithm::EC)
+            if kp.tag == Tag::ALGORITHM {
+                if let KeyParameterValue::Algorithm(algorithm) = &kp.value {
+                    return match algorithm {
+                        &Algorithm::RSA | &Algorithm::EC | &Algorithm::ML_DSA => true,
+                        &Algorithm::AES | &Algorithm::TRIPLE_DES | &Algorithm::HMAC => false,
+                        _ => panic!("Unsupported algorithm: {algorithm:?}"),
+                    };
                 }
-            )
+            }
+            false
         })
     }
 
@@ -88,12 +112,24 @@ impl RemProvState {
     ) -> Result<Option<(AttestationKey, Vec<u8>)>> {
         if !self.is_asymmetric_key(params) || key.domain != Domain::APP {
             Ok(None)
+        } else if !self.is_rkp_enabled() {
+            if self.is_rkp_only() {
+                error!("RKP not enabled on an RKP-only device.");
+                Err(Error::Rc(ResponseCode::OUT_OF_KEYS_PERMANENT_ERROR))
+                    .context("RKP is not enabled on an RKP-only device. Enable RKP on the device by setting the system property.")
+            } else {
+                Ok(None)
+            }
         } else {
             match get_rkpd_attestation_key(&self.security_level, caller_uid) {
                 Err(e) => {
                     if self.is_rkp_only() {
-                        error!("Failed to get rkpd key: {e:?}");
-                        return Err(wrapped_rkpd_error_to_ks_error(&e)).context(format!("{e:?}"));
+                        let ks_error = wrapped_rkpd_error_to_ks_error(&e);
+                        match &ks_error {
+                            Error::Rc(ResponseCode::BACKEND_BUSY) => {}
+                            _ => error!("Failed to get rkpd key: {e:?}"),
+                        }
+                        return Err(ks_error).context(format!("{e:?}"));
                     }
                     warn!("Failed to get rkpd key: {e:?}");
                     log_rkp_error_stats(
@@ -132,4 +168,35 @@ fn get_rkpd_attestation_key(
         .context(ks_err!("Trying to get IRPC name."))?;
     let _wd = wd::watch_millis("Calling get_rkpd_attestation_key()", 1000);
     rkpd_client::get_rkpd_attestation_key(&rpc_name, caller_uid.0 as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_asymmetric_key() {
+        let state = RemProvState::default();
+        // Iterate through all defined Algorithm AIDL enum values and ensure
+        // that is_asymmetric_key() returns true for asymmetric algorithms and
+        // false for symmetric algorithms.
+        for algorithm in Algorithm::enum_values() {
+            let params = vec![KeyParameter {
+                tag: Tag::ALGORITHM,
+                value: KeyParameterValue::Algorithm(algorithm),
+            }];
+            let result = state.is_asymmetric_key(&params);
+            match algorithm {
+                Algorithm::RSA | Algorithm::EC | Algorithm::ML_DSA => {
+                    assert!(result, "Expected true for {:?}", algorithm);
+                }
+                Algorithm::AES | Algorithm::TRIPLE_DES | Algorithm::HMAC => {
+                    assert!(!result, "Expected false for {:?}", algorithm);
+                }
+                _ => {
+                    panic!("Unhandled algorithm in test: {:?}", algorithm);
+                }
+            }
+        }
+    }
 }
