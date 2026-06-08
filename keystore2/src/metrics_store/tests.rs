@@ -300,10 +300,6 @@ fn test_algorithm() {
 
 #[test]
 fn test_log_key_creation_per_uid() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let uid = 12345;
     let sec_level = SecurityLevel::TRUSTED_ENVIRONMENT;
     let params = vec![create_key_param_with_algorithm(Algorithm::RSA)];
@@ -335,10 +331,6 @@ fn test_log_key_creation_per_uid() {
 
 #[test]
 fn test_log_key_creation_per_uid_verify_fields() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let uid = 67890;
     let sec_level = SecurityLevel::STRONGBOX;
     let params = vec![
@@ -370,10 +362,6 @@ fn test_log_key_creation_per_uid_verify_fields() {
 
 #[test]
 fn test_log_key_operation_per_uid() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let uid = 54321;
     let sec_level = SecurityLevel::STRONGBOX;
 
@@ -418,10 +406,6 @@ fn test_log_key_operation_per_uid() {
 
 #[test]
 fn test_log_operation_latency_aggregation() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let params = vec![create_key_param_with_algorithm(Algorithm::RSA)];
     let sec_level = SecurityLevel::TRUSTED_ENVIRONMENT;
 
@@ -471,10 +455,6 @@ fn test_log_operation_latency_aggregation() {
 
 #[test]
 fn test_log_operation_latency_outcomes() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let params = vec![create_key_param_with_algorithm(Algorithm::RSA)];
     let sec_level = SecurityLevel::TRUSTED_ENVIRONMENT;
 
@@ -519,10 +499,6 @@ fn test_log_operation_latency_outcomes() {
 
 #[test]
 fn test_log_operation_latency_eccurve() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let params = vec![
         create_key_param_with_algorithm(Algorithm::EC),
         KeyParameter { tag: Tag::EC_CURVE, value: KeyParameterValue::EcCurve(EcCurve::P_256) },
@@ -546,10 +522,6 @@ fn test_log_operation_latency_eccurve() {
 
 #[test]
 fn test_log_operation_latency_mldsa() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let params = vec![
         create_key_param_with_algorithm(Algorithm::ML_DSA),
         create_key_param_with_mldsa_variant(MlDsaVariant::ML_DSA_65),
@@ -607,10 +579,6 @@ fn test_round_streaming_logic() {
 
 #[test]
 fn test_log_key_operation_streaming_stats() {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let algorithm = MetricsAlgorithm::RSA;
     let is_success = true;
 
