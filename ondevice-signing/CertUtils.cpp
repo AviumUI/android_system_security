@@ -25,7 +25,6 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
-#include <span>
 #include <vector>
 
 #include "KeyConstants.h"
@@ -103,24 +102,16 @@ static Result<bssl::UniquePtr<EVP_PKEY>> modulusToRsaPkey(const std::vector<uint
 
 Result<void> verifySignature(const std::string& message, const std::string& signature,
                              const std::vector<uint8_t>& publicKey) {
-    auto message_span =
-        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(message.data()), message.size());
-    auto signature_span = std::span<const uint8_t>(
-        reinterpret_cast<const uint8_t*>(signature.data()), signature.size());
-    return verifySignature(message_span, signature_span, publicKey);
-}
-
-Result<void> verifySignature(std::span<const uint8_t> message, std::span<const uint8_t> signature,
-                             const std::vector<uint8_t>& publicKey) {
     auto rsaKey = getRsaFromModulus(publicKey);
     if (!rsaKey.has_value()) {
         return rsaKey.error();
     }
     uint8_t hashBuf[SHA256_DIGEST_LENGTH];
-    SHA256(message.data(), message.size(), hashBuf);
+    SHA256(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(message.c_str())),
+           message.length(), hashBuf);
 
-    bool success = RSA_verify(NID_sha256, hashBuf, sizeof(hashBuf), signature.data(),
-                              signature.size(), rsaKey->get());
+    bool success = RSA_verify(NID_sha256, hashBuf, sizeof(hashBuf),
+                              (const uint8_t*)signature.c_str(), signature.length(), rsaKey->get());
 
     if (!success) {
         return Error() << "Failed to verify signature";
