@@ -559,9 +559,6 @@ impl KeystoreSecurityLevel {
 
     /// Check whether new key generation should be failed due to excessive per-uid key counts.
     fn check_key_counts(&self, key: &KeyDescriptor) -> Result<()> {
-        if !keystore2_flags::limit_keys_per_uid() {
-            return Ok(());
-        }
         if key.domain != Domain::APP {
             // Only limit app keys.
             return Ok(());
