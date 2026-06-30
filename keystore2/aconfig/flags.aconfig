@@ -61,14 +61,6 @@ flag {
 }
 
 flag {
-  name: "atoms_v2"
-  namespace: "hardware_backed_security"
-  description: "Emit second generation of Keystore2 atoms"
-  bug: "393058909"
-  is_fixed_read_only: true
-}
-
-flag {
   name: "mlkem_support"
   namespace: "hardware_backed_security"
   description: "Enable support for ML-KEM-768 and ML-KEM-1024 in the AndroidKeyStore provider"

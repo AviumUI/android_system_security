@@ -229,9 +229,7 @@ pub fn log_key_creation_event_stats<U>(
         AtomID::KEY_CREATION_WITH_PURPOSE_AND_MODES_INFO,
         key_creation_with_purpose_and_modes_info,
     );
-    if keystore2_flags::atoms_v2() {
-        METRICS_STORE.insert_atom(AtomID::KEY_CREATION_PER_UID, key_creation_per_uid);
-    }
+    METRICS_STORE.insert_atom(AtomID::KEY_CREATION_PER_UID, key_creation_per_uid);
 }
 
 // Process the statistics related to key creations and return the four atom objects related to key
@@ -397,9 +395,7 @@ pub fn log_key_operation_event_stats(
         AtomID::KEY_OPERATION_WITH_PURPOSE_AND_MODES_INFO,
         key_operation_with_purpose_and_modes_info,
     );
-    if keystore2_flags::atoms_v2() {
-        METRICS_STORE.insert_atom(AtomID::KEY_OPERATION_PER_UID, key_operation_per_uid);
-    }
+    METRICS_STORE.insert_atom(AtomID::KEY_OPERATION_PER_UID, key_operation_per_uid);
 }
 
 // Process the statistics related to key operations and return the three atom objects related to key
@@ -716,10 +712,6 @@ pub fn log_operation_latency(
     is_success: bool,
     latency: Duration,
 ) {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
-
     let (algorithm, key_size, ec_curve) = parse_key_parameters(params);
     if algorithm == MetricsAlgorithm::ALGORITHM_UNSPECIFIED {
         warn!("Unknown algorithm in log_operation_latency - skipping metrics");
@@ -750,9 +742,6 @@ pub fn log_key_operation_streaming_stats(
     call_count: i32,
     total_input_bytes: u64,
 ) {
-    if !keystore2_flags::atoms_v2() {
-        return;
-    }
     METRICS_STORE.insert_atom(
         AtomID::KEY_OPERATION_STREAMING_STATS,
         KeystoreAtomPayload::KeyOperationStreamingStats(KeyOperationStreamingStats {
