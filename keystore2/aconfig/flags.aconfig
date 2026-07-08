@@ -61,6 +61,14 @@ flag {
 }
 
 flag {
+  name: "mldsa44_support"
+  namespace: "hardware_backed_security"
+  description: "Enable support for ML-DSA-44 in the AndroidKeyStore provider"
+  bug: "479993575"
+  is_fixed_read_only: true
+}
+
+flag {
   name: "mlkem_support"
   namespace: "hardware_backed_security"
   description: "Enable support for ML-KEM-768 and ML-KEM-1024 in the AndroidKeyStore provider"
@@ -73,5 +81,13 @@ flag {
   namespace: "hardware_backed_security"
   description: "Emit third generation of Keystore2 atoms"
   bug: "393058909"
+  is_fixed_read_only: true
+}
+
+flag {
+  name: "upgrade_sha"
+  namespace: "hardware_backed_security"
+  description: "Upgrade digests for NIAP compliance"
+  bug: "520469406"
   is_fixed_read_only: true
 }
