@@ -83,3 +83,11 @@ flag {
   bug: "393058909"
   is_fixed_read_only: true
 }
+
+flag {
+  name: "upgrade_sha"
+  namespace: "hardware_backed_security"
+  description: "Upgrade digests for NIAP compliance"
+  bug: "520469406"
+  is_fixed_read_only: true
+}
