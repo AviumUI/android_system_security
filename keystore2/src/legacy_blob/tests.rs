@@ -21,7 +21,7 @@ use crate::legacy_blob::test_utils::*;
 use anyhow::{anyhow, Result};
 use keystore2_crypto::aes_gcm_decrypt;
 use keystore2_test_utils::TempDir;
-use rand::Rng;
+use rand::prelude::*;
 use std::convert::TryInto;
 use std::ops::Deref;
 use std::string::FromUtf8Error;
@@ -65,7 +65,7 @@ fn decode_encode_alias_test() {
 
     for _i in 0..100 {
         // Any valid UTF-8 string should be en- and decoded without loss.
-        let alias_str = rand::thread_rng().r#gen::<[char; 20]>().iter().collect::<String>();
+        let alias_str = rand::rng().random::<[char; 20]>().iter().collect::<String>();
         let random_alias = alias_str.as_bytes();
         let encoded = LegacyBlobLoader::encode_alias(&alias_str);
         let decoded = match LegacyBlobLoader::decode_alias(&encoded) {
