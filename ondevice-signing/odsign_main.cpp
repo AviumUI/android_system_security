@@ -15,23 +15,26 @@
  */
 
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/scopeguard.h>
+#include <android_content_pm.h>
 #include <logwrap/logwrap.h>
 #include <odrefresh/odrefresh.h>
 
 #include "CertUtils.h"
+#include "CompOsAppPublicKeyManager.h"
 #include "KeystoreKey.h"
 #include "StatsReporter.h"
 #include "VerityUtils.h"
@@ -528,6 +531,21 @@ int main(int /* argc */, char** argv) {
             }
         } else {
             LOG(INFO) << "Found and verified existing public key certificate: " << kSigningKeyCert;
+        }
+    }
+
+    // Verify/Sign the cached CompOS App public key.
+    // Do not block if this fails.
+    if (useCompOs && android::content::pm::verified_dexopt()) {
+        auto result = validateCompOsAppPublicKey(*key);
+        if (!result.ok()) {
+            LOG(INFO) << "CompOS key cache needs regeneration: " << result.error();
+            result = regenerateCompOsAppPublicKey(*key);
+            if (!result.ok()) {
+                LOG(ERROR) << "Failed to regenerate CompOS public key: " << result.error();
+            }
+        } else {
+            LOG(INFO) << "CompOS key cache validated successfully.";
         }
     }
 
