@@ -82,7 +82,7 @@ impl RemProvState {
         // since the compilation failure can be resolved by simply updating the
         // value of EXPECTED_VARIANTS without updating the "match" statement
         // below, but it's a good first line of defense.
-        const EXPECTED_VARIANTS: usize = 6; // RSA, EC, ML_DSA, AES, TRIPLE_DES, HMAC
+        const EXPECTED_VARIANTS: usize = 7; // RSA, EC, ML_DSA, ML_KEM, AES, TRIPLE_DES, HMAC
         const ACTUAL_VARIANTS: usize = Algorithm::enum_values().len();
 
         // If this fails, it means one or more Algorithm AIDL enum variants must
@@ -93,7 +93,10 @@ impl RemProvState {
             if kp.tag == Tag::ALGORITHM {
                 if let KeyParameterValue::Algorithm(algorithm) = &kp.value {
                     return match algorithm {
-                        &Algorithm::RSA | &Algorithm::EC | &Algorithm::ML_DSA => true,
+                        &Algorithm::RSA
+                        | &Algorithm::EC
+                        | &Algorithm::ML_DSA
+                        | &Algorithm::ML_KEM => true,
                         &Algorithm::AES | &Algorithm::TRIPLE_DES | &Algorithm::HMAC => false,
                         _ => panic!("Unsupported algorithm: {algorithm:?}"),
                     };
@@ -187,7 +190,7 @@ mod tests {
             }];
             let result = state.is_asymmetric_key(&params);
             match algorithm {
-                Algorithm::RSA | Algorithm::EC | Algorithm::ML_DSA => {
+                Algorithm::RSA | Algorithm::EC | Algorithm::ML_DSA | Algorithm::ML_KEM => {
                     assert!(result, "Expected true for {:?}", algorithm);
                 }
                 Algorithm::AES | Algorithm::TRIPLE_DES | Algorithm::HMAC => {
