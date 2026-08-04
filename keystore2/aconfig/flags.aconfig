@@ -91,3 +91,12 @@ flag {
   bug: "520469406"
   is_fixed_read_only: true
 }
+
+flag {
+  name: "sqlite_query_optimizations"
+  namespace: "hardware_backed_security"
+  description: "Enable SQLite query optimizations in Keystore2 (range filters and single JOIN query for SID lookup)"
+  bug: "541978087"
+  is_fixed_read_only: true
+}
+

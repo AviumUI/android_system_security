@@ -30,7 +30,8 @@ use android_hardware_security_keymint::aidl::android::hardware::security::keymin
     PaddingMode::PaddingMode, SecurityLevel::SecurityLevel,
 };
 use android_security_metrics::aidl::android::security::metrics::{
-    Algorithm::Algorithm as MetricsAlgorithm, AtomID::AtomID, CrashStats::CrashStats,
+    Algorithm::Algorithm as MetricsAlgorithm, AtomID::AtomID,
+    AuthTimeout::AuthTimeout as MetricsAuthTimeout, CrashStats::CrashStats,
     EcCurve::EcCurve as MetricsEcCurve,
     HardwareAuthenticatorType::HardwareAuthenticatorType as MetricsHardwareAuthenticatorType,
     KeyCreationPerUid::KeyCreationPerUid, KeyCreationWithAuthInfo::KeyCreationWithAuthInfo,
@@ -232,6 +233,32 @@ pub fn log_key_creation_event_stats<U>(
     METRICS_STORE.insert_atom(AtomID::KEY_CREATION_PER_UID, key_creation_per_uid);
 }
 
+fn compute_auth_timeout_interval(
+    auth_type: MetricsHardwareAuthenticatorType,
+    auth_timeout_sec: Option<i32>,
+) -> MetricsAuthTimeout {
+    if auth_type == MetricsHardwareAuthenticatorType::NO_AUTH_TYPE
+        || auth_type == MetricsHardwareAuthenticatorType::AUTH_TYPE_UNSPECIFIED
+        || auth_type == MetricsHardwareAuthenticatorType::NONE
+    {
+        return MetricsAuthTimeout::AUTH_TIMEOUT_NONE;
+    }
+    match auth_timeout_sec {
+        // KeyGenParameterSpec.Builder throws an exception if a non-positive
+        // value is set as the timeout, so this case should not be possible.
+        // We don't panic since metrics should not cause key operations to fail.
+        Some(t) if t < 0 => MetricsAuthTimeout::AUTH_TIMEOUT_UNSPECIFIED,
+        None | Some(0) => MetricsAuthTimeout::AUTH_TIMEOUT_PER_OP,
+        Some(1) => MetricsAuthTimeout::AUTH_TIMEOUT_WITHIN_ONE_SEC,
+        Some(t) if t <= 10 => MetricsAuthTimeout::AUTH_TIMEOUT_WITHIN_TEN_SEC,
+        Some(t) if t <= 60 => MetricsAuthTimeout::AUTH_TIMEOUT_WITHIN_ONE_MIN,
+        Some(t) if t <= 300 => MetricsAuthTimeout::AUTH_TIMEOUT_WITHIN_FIVE_MIN,
+        Some(t) if t <= 3600 => MetricsAuthTimeout::AUTH_TIMEOUT_WITHIN_ONE_HOUR,
+        Some(t) if t <= 86400 => MetricsAuthTimeout::AUTH_TIMEOUT_WITHIN_ONE_DAY,
+        _ => MetricsAuthTimeout::AUTH_TIMEOUT_OVER_ONE_DAY,
+    }
+}
+
 // Process the statistics related to key creations and return the four atom objects related to key
 // creations: i) KeyCreationWithGeneralInfo ii) KeyCreationWithAuthInfo
 // iii) KeyCreationWithPurposeAndModesInfo iv) KeyCreationPerUid
@@ -291,6 +318,7 @@ fn process_key_creation_event_stats<U>(
     key_creation_with_general_info.key_size = key_size;
     key_creation_with_general_info.ec_curve = ec_curve;
 
+    let mut auth_timeout_sec: Option<i32> = None;
     for key_param in key_params.iter().map(KsKeyParamValue::from) {
         match key_param {
             KsKeyParamValue::HardwareAuthenticatorType(a) => {
@@ -315,6 +343,7 @@ fn process_key_creation_event_stats<U>(
             KsKeyParamValue::AuthTimeout(t) => {
                 key_creation_with_auth_info.log10_auth_key_timeout_seconds =
                     f32::log10(t as f32) as i32;
+                auth_timeout_sec = Some(t);
             }
             KsKeyParamValue::PaddingMode(p) => {
                 compute_padding_mode_bitmap(
@@ -354,6 +383,10 @@ fn process_key_creation_event_stats<U>(
         algorithm,
         user_auth_type: key_creation_with_auth_info.user_auth_type,
         attestation_requested: key_creation_with_general_info.attestation_requested,
+        auth_timeout: compute_auth_timeout_interval(
+            key_creation_with_auth_info.user_auth_type,
+            auth_timeout_sec,
+        ),
     };
 
     (
@@ -1032,6 +1065,19 @@ impl_summary_enum!(MetricsHardwareAuthenticatorType, 8,
     NO_AUTH_TYPE => "NOAUTH",
 );
 
+impl_summary_enum!(MetricsAuthTimeout, 6,
+    AUTH_TIMEOUT_UNSPECIFIED => "UNSPEC",
+    AUTH_TIMEOUT_NONE => "NONE",
+    AUTH_TIMEOUT_PER_OP => "PER_OP",
+    AUTH_TIMEOUT_WITHIN_ONE_SEC => "<=1s",
+    AUTH_TIMEOUT_WITHIN_TEN_SEC => "<=10s",
+    AUTH_TIMEOUT_WITHIN_ONE_MIN => "<=1m",
+    AUTH_TIMEOUT_WITHIN_FIVE_MIN => "<=5m",
+    AUTH_TIMEOUT_WITHIN_ONE_HOUR => "<=1h",
+    AUTH_TIMEOUT_WITHIN_ONE_DAY => "<=1d",
+    AUTH_TIMEOUT_OVER_ONE_DAY => ">1d",
+);
+
 impl_summary_enum!(MetricsPurpose, 7,
     KEY_PURPOSE_UNSPECIFIED => "UNSPEC",
     ENCRYPT => "ENCRYPT",
@@ -1215,11 +1261,12 @@ impl Summary for KeystoreAtomPayload {
             }
             KeystoreAtomPayload::KeyCreationPerUid(v) => {
                 format!(
-                    "uid={} sec={} alg={} auth={} attest? {}",
+                    "uid={} sec={} alg={} auth={} timeout={} attest? {}",
                     v.uid,
                     v.security_level.show(),
                     v.algorithm.show(),
                     v.user_auth_type.show(),
+                    v.auth_timeout.show(),
                     if v.attestation_requested { "Y" } else { "N" }
                 )
             }
