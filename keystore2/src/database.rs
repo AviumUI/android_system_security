@@ -54,8 +54,8 @@ use crate::key_parameter::{KeyParameter, KeyParameterValue, Tag};
 use crate::ks_err;
 use crate::permission::KeyPermSet;
 use crate::utils::{
-    get_current_time_in_milliseconds, watchdog as wd, AndroidUserId, AppUid, Challenge,
-    SecureUserId, AID_USER_OFFSET,
+    AID_USER_OFFSET, AndroidUserId, AppUid, Challenge, SecureUserId,
+    get_current_time_in_milliseconds, watchdog as wd,
 };
 use crate::{
     error::{Error as KsError, ErrorCode, ResponseCode},
@@ -71,18 +71,17 @@ use android_security_metrics::aidl::android::security::metrics::{
 use android_system_keystore2::aidl::android::system::keystore2::{
     Domain::Domain, KeyDescriptor::KeyDescriptor,
 };
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use keystore2_crypto::ZVec;
 use log::info;
 #[cfg(not(test))]
 use rand::random;
 use rusqlite::{
-    params, params_from_iter,
+    Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter,
     types::FromSql,
     types::FromSqlResult,
     types::ToSqlOutput,
     types::{FromSqlError, Value, ValueRef},
-    Connection, OptionalExtension, ToSql, Transaction,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -611,11 +610,7 @@ impl KeyIdLockDb {
     /// lifecycle of the acquired lock.
     fn try_get(&self, key_id: i64) -> Option<KeyIdGuard> {
         let mut locked_keys = self.locked_keys.lock().unwrap();
-        if locked_keys.insert(key_id) {
-            Some(KeyIdGuard(key_id))
-        } else {
-            None
-        }
+        if locked_keys.insert(key_id) { Some(KeyIdGuard(key_id)) } else { None }
     }
 }
 
@@ -2492,14 +2487,22 @@ impl KeystoreDB {
     }
 
     fn delete_received_grants(tx: &Transaction, user: AndroidUserId) -> Result<bool> {
-        let updated = tx
-            .execute(
+        let updated = if keystore2_flags::sqlite_query_optimizations() {
+            let min_grantee = user.0 as i64 * AID_USER_OFFSET as i64;
+            let max_grantee = (user.0 as i64 + 1) * AID_USER_OFFSET as i64;
+            tx.execute(
+                "DELETE FROM persistent.grant WHERE grantee >= ? AND grantee < ?;",
+                params![min_grantee, max_grantee],
+            )
+        } else {
+            tx.execute(
                 &format!("DELETE FROM persistent.grant WHERE cast ( (grantee/{AID_USER_OFFSET}) as int) = ?;"),
                 params![user.0],
             )
-            .context(format!(
-                "Trying to delete grants received by {user:?} from other apps.",
-            ))?;
+        }
+        .context(format!(
+            "Trying to delete grants received by {user:?} from other apps.",
+        ))?;
         Ok(updated != 0)
     }
 
@@ -2662,8 +2665,24 @@ impl KeystoreDB {
                 "In unbind_keys_for_user. Failed to delete received grants for {user:?}",
             ))?;
 
-            let mut stmt = tx
-                .prepare(&format!(
+            let min_namespace = user.0 as i64 * AID_USER_OFFSET as i64;
+            let max_namespace = (user.0 as i64 + 1) * AID_USER_OFFSET as i64;
+
+            let query = if keystore2_flags::sqlite_query_optimizations() {
+                "SELECT id from persistent.keyentry
+                 WHERE (
+                     key_type = ?
+                     AND domain = ?
+                     AND namespace >= ? AND namespace < ?
+                     AND state = ?
+                 ) OR (
+                     key_type = ?
+                     AND namespace = ?
+                     AND state = ?
+                 );"
+                .to_string()
+            } else {
+                format!(
                     "SELECT id from persistent.keyentry
                      WHERE (
                          key_type = ?
@@ -2674,15 +2693,30 @@ impl KeystoreDB {
                          key_type = ?
                          AND namespace = ?
                          AND state = ?
-                     );",
-                ))
-                .context(concat!(
-                    "In unbind_keys_for_user. ",
-                    "Failed to prepare the query to find the keys created by apps."
-                ))?;
+                     );"
+                )
+            };
 
-            let mut rows = stmt
-                .query(params![
+            let mut stmt = tx.prepare(&query).context(concat!(
+                "In unbind_keys_for_user. ",
+                "Failed to prepare the query to find the keys created by apps."
+            ))?;
+
+            let mut rows = if keystore2_flags::sqlite_query_optimizations() {
+                stmt.query(params![
+                    // WHERE client key:
+                    KeyType::Client,
+                    Domain::APP.0 as u32,
+                    min_namespace,
+                    max_namespace,
+                    KeyLifeCycle::Live,
+                    // OR super key:
+                    KeyType::Super,
+                    user.0,
+                    KeyLifeCycle::Live
+                ])
+            } else {
+                stmt.query(params![
                     // WHERE client key:
                     KeyType::Client,
                     Domain::APP.0 as u32,
@@ -2693,7 +2727,8 @@ impl KeystoreDB {
                     user.0,
                     KeyLifeCycle::Live
                 ])
-                .context(ks_err!("Failed to query the keys created by apps."))?;
+            }
+            .context(ks_err!("Failed to query the keys created by apps."))?;
 
             let mut key_ids: Vec<i64> = Vec::new();
             db_utils::with_rows_extract_all(&mut rows, |row| {
