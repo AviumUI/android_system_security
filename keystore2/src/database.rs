@@ -54,8 +54,8 @@ use crate::key_parameter::{KeyParameter, KeyParameterValue, Tag};
 use crate::ks_err;
 use crate::permission::KeyPermSet;
 use crate::utils::{
-    AID_USER_OFFSET, AndroidUserId, AppUid, Challenge, SecureUserId,
-    get_current_time_in_milliseconds, watchdog as wd,
+    get_current_time_in_milliseconds, watchdog as wd, AndroidUserId, AppUid, Challenge,
+    SecureUserId, AID_USER_OFFSET,
 };
 use crate::{
     error::{Error as KsError, ErrorCode, ResponseCode},
@@ -71,17 +71,18 @@ use android_security_metrics::aidl::android::security::metrics::{
 use android_system_keystore2::aidl::android::system::keystore2::{
     Domain::Domain, KeyDescriptor::KeyDescriptor,
 };
-use anyhow::{Context, Result, anyhow};
+use anyhow::{anyhow, Context, Result};
 use keystore2_crypto::ZVec;
 use log::info;
 #[cfg(not(test))]
 use rand::random;
 use rusqlite::{
-    Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter,
+    params, params_from_iter,
     types::FromSql,
     types::FromSqlResult,
     types::ToSqlOutput,
     types::{FromSqlError, Value, ValueRef},
+    Connection, OptionalExtension, ToSql, Transaction,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -610,7 +611,11 @@ impl KeyIdLockDb {
     /// lifecycle of the acquired lock.
     fn try_get(&self, key_id: i64) -> Option<KeyIdGuard> {
         let mut locked_keys = self.locked_keys.lock().unwrap();
-        if locked_keys.insert(key_id) { Some(KeyIdGuard(key_id)) } else { None }
+        if locked_keys.insert(key_id) {
+            Some(KeyIdGuard(key_id))
+        } else {
+            None
+        }
     }
 }
 
@@ -1207,9 +1212,41 @@ impl KeystoreDB {
         conn.execute("PRAGMA persistent.cache_size = -500;", params![])
             .context("Failed to decrease cache size for persistent db")?;
 
-        log::info!("Setting synchronous=EXTRA");
-        conn.execute("PRAGMA persistent.synchronous = EXTRA;", params![])
-            .context("Failed to set synchronous mode to EXTRA")?;
+        if keystore2_flags::wal_db_journalmode_v3() {
+            // WAL mode requires writing to the shared memory (-shm) and write-ahead log (-wal)
+            // files during database connection startup (e.g. ATTACH). If the disk is completely
+            // full (including reserved blocks), this will fail and cause Keystore2 to crash.
+            //
+            // However, because Keystore2 is configured with the `reserved_disk` group in its init.rc
+            // file, it can utilize system reserved blocks. This ensures that under normal conditions
+            // where user storage is full but system reserved space is intact, Keystore2 will successfully
+            // open the database in WAL mode and avoid startup crash-loops.
+            log::info!("Enabling WAL mode for persistent db");
+            let mode: String = conn
+                .query_row("PRAGMA persistent.journal_mode = WAL;", params![], |row| row.get(0))
+                .context("Failed to set journal mode to WAL")?;
+            log::info!("Journal mode is: {}", mode);
+
+            if mode.to_lowercase() == "wal" {
+                log::info!("Setting synchronous=NORMAL");
+                conn.execute("PRAGMA persistent.synchronous = NORMAL;", params![])
+                    .context("Failed to set synchronous mode to NORMAL")?;
+            } else {
+                log::warn!("Failed to transition to WAL mode (current: {}). Falling back to synchronous=EXTRA for safety.", mode);
+                conn.execute("PRAGMA persistent.synchronous = EXTRA;", params![])
+                    .context("Failed to set synchronous mode to EXTRA (fallback)")?;
+            }
+        } else {
+            log::info!("Disabling WAL mode (setting to DELETE) for persistent db");
+            let mode: String = conn
+                .query_row("PRAGMA persistent.journal_mode = DELETE;", params![], |row| row.get(0))
+                .context("Failed to set journal mode to DELETE")?;
+            log::info!("Journal mode is: {}", mode);
+
+            log::info!("Setting synchronous=EXTRA");
+            conn.execute("PRAGMA persistent.synchronous = EXTRA;", params![])
+                .context("Failed to set synchronous mode to EXTRA")?;
+        }
 
         Ok(conn)
     }
