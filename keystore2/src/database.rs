@@ -3208,62 +3208,117 @@ impl KeystoreDB {
     ) -> Result<Vec<AppUid>> {
         let _wp = wd::watch("KeystoreDB::get_app_uids_affected_by_sid");
 
-        let ids = self.with_transaction(Immediate("TX_get_app_uids_affected_by_sid"), |tx| {
-            let mut stmt = tx
-                .prepare(&format!(
-                    "SELECT id, namespace from persistent.keyentry
-                     WHERE key_type = ?
-                     AND domain = ?
-                     AND cast ( (namespace/{AID_USER_OFFSET}) as int) = ?
-                     AND state = ?;",
-                ))
-                .context(concat!(
-                    "In get_app_uids_affected_by_sid, ",
-                    "failed to prepare the query to find the keys created by apps."
-                ))?;
+        if keystore2_flags::sqlite_query_optimizations() {
+            let min_namespace = user.0 as i64 * AID_USER_OFFSET as i64;
+            let max_namespace = (user.0 as i64 + 1) * AID_USER_OFFSET as i64;
 
-            let mut rows = stmt
-                .query(params![KeyType::Client, Domain::APP.0 as u32, user.0, KeyLifeCycle::Live,])
-                .context(ks_err!("Failed to query the keys created by apps."))?;
+            self.with_transaction(Immediate("TX_get_app_uids_affected_by_sid"), |tx| {
+                // Find all application UIDs with live client keys bound to the specified secure user ID (sid)
+                // directly in SQLite via a single SQL JOIN.
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT DISTINCT k.namespace from persistent.keyentry k
+                         JOIN persistent.keyparameter p ON k.id = p.keyentryid
+                         WHERE k.key_type = ?
+                           AND k.domain = ?
+                           AND k.namespace >= ? AND k.namespace < ?
+                           AND k.state = ?
+                           AND p.tag = ?
+                           AND p.data = ?;",
+                    )
+                    .context(concat!(
+                        "In get_app_uids_affected_by_sid, ",
+                        "failed to prepare the query to find app uids affected by sid."
+                    ))?;
 
-            let mut key_ids_and_app_uids: HashMap<i64, AppUid> = Default::default();
-            db_utils::with_rows_extract_all(&mut rows, |row| {
-                key_ids_and_app_uids.insert(
-                    row.get(0).context("Failed to read key id of a key created by an app.")?,
-                    AppUid(row.get(1).context("Failed to read the app uid")?),
-                );
-                Ok(())
-            })?;
-            Ok(key_ids_and_app_uids).no_gc()
-        })?;
-        let mut app_uids_affected_by_sid: HashSet<AppUid> = Default::default();
-        for (key_id, app_uid) in ids {
-            // Read the key parameters for each key in its own transaction. It is OK to ignore
-            // an error to get the properties of a particular key since it might have been deleted
-            // under our feet after the previous transaction concluded. If the key was deleted
-            // then it is no longer applicable if it was auth-bound or not.
-            if let Ok(is_key_bound_to_sid) =
-                self.with_transaction(Immediate("TX_get_app_uids_affects_by_sid 2"), |tx| {
-                    let params = Self::load_key_parameters(key_id, tx)
-                        .context("Failed to load key parameters.")?;
-                    // Check if the key is bound to this secure user ID.
-                    let is_key_bound_to_sid = params.iter().any(|kp| {
-                        matches!(
-                            kp.key_parameter_value(),
-                            KeyParameterValue::UserSecureID(s) if *s == sid.0
-                        )
-                    });
-                    Ok(is_key_bound_to_sid).no_gc()
-                })
-            {
-                if is_key_bound_to_sid {
-                    app_uids_affected_by_sid.insert(app_uid);
+                let mut rows = stmt
+                    .query(params![
+                        KeyType::Client,
+                        Domain::APP.0 as u32,
+                        min_namespace,
+                        max_namespace,
+                        KeyLifeCycle::Live,
+                        Tag::USER_SECURE_ID.0,
+                        sid.0,
+                    ])
+                    .context(ks_err!("Failed to query app uids affected by sid."))?;
+
+                let mut app_uids_vec: Vec<AppUid> = Vec::new();
+                db_utils::with_rows_extract_all(&mut rows, |row| {
+                    app_uids_vec.push(AppUid(
+                        row.get(0).context("Failed to read namespace from keyentry.")?,
+                    ));
+                    Ok(())
+                })?;
+
+                Ok(app_uids_vec).no_gc()
+            })
+            .context(ks_err!())
+        } else {
+            let ids =
+                self.with_transaction(Immediate("TX_get_app_uids_affected_by_sid"), |tx| {
+                    let mut stmt = tx
+                        .prepare(&format!(
+                            "SELECT id, namespace from persistent.keyentry
+                         WHERE key_type = ?
+                         AND domain = ?
+                         AND cast ( (namespace/{AID_USER_OFFSET}) as int) = ?
+                         AND state = ?;",
+                        ))
+                        .context(concat!(
+                            "In get_app_uids_affected_by_sid, ",
+                            "failed to prepare the query to find the keys created by apps."
+                        ))?;
+
+                    let mut rows = stmt
+                        .query(params![
+                            KeyType::Client,
+                            Domain::APP.0 as u32,
+                            user.0,
+                            KeyLifeCycle::Live,
+                        ])
+                        .context(ks_err!("Failed to query the keys created by apps."))?;
+
+                    let mut key_ids_and_app_uids: HashMap<i64, AppUid> = Default::default();
+                    db_utils::with_rows_extract_all(&mut rows, |row| {
+                        key_ids_and_app_uids.insert(
+                            row.get(0)
+                                .context("Failed to read key id of a key created by an app.")?,
+                            AppUid(row.get(1).context("Failed to read the app uid")?),
+                        );
+                        Ok(())
+                    })?;
+                    Ok(key_ids_and_app_uids).no_gc()
+                })?;
+            let mut app_uids_affected_by_sid: HashSet<AppUid> = Default::default();
+            for (key_id, app_uid) in ids {
+                // Read the key parameters for each key in its own transaction. It is OK to ignore
+                // an error to get the properties of a particular key since it might have been deleted
+                // under our feet after the previous transaction concluded. If the key was deleted
+                // then it is no longer applicable if it was auth-bound or not.
+                if let Ok(is_key_bound_to_sid) =
+                    self.with_transaction(Immediate("TX_get_app_uids_affects_by_sid 2"), |tx| {
+                        let params = Self::load_key_parameters(key_id, tx)
+                            .context("Failed to load key parameters.")?;
+                        // Check if the key is bound to this secure user ID.
+                        let is_key_bound_to_sid = params.iter().any(|kp| {
+                            matches!(
+                                kp.key_parameter_value(),
+                                KeyParameterValue::UserSecureID(s) if *s == sid.0
+                            )
+                        });
+                        Ok(is_key_bound_to_sid).no_gc()
+                    })
+                {
+                    if is_key_bound_to_sid {
+                        app_uids_affected_by_sid.insert(app_uid);
+                    }
                 }
             }
-        }
 
-        let app_uids_vec: Vec<AppUid> = app_uids_affected_by_sid.into_iter().collect();
-        Ok(app_uids_vec)
+            let app_uids_vec: Vec<AppUid> = app_uids_affected_by_sid.into_iter().collect();
+            Ok(app_uids_vec)
+        }
     }
 
     /// Retrieve a database PRAGMA config value.
