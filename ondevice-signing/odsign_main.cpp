@@ -39,6 +39,7 @@
 #include "StatsReporter.h"
 #include "VerityUtils.h"
 #include "statslog_odsign.h"
+#include "verified_dex2oat/key_cache.h"
 
 #include "odsign_info.pb.h"
 
@@ -537,16 +538,26 @@ int main(int /* argc */, char** argv) {
     // Verify/Sign the cached CompOS App public key.
     // Do not block if this fails.
     if (useCompOs && android::content::pm::verified_dexopt()) {
-        auto result = validateCompOsAppPublicKey(*key);
+        ACompOs_KeyCache_OdsignMetrics metrics = {};
+        auto result = validateCompOsAppPublicKey(*key, &metrics);
         if (!result.ok()) {
             LOG(INFO) << "CompOS key cache needs regeneration: " << result.error();
-            result = regenerateCompOsAppPublicKey(*key);
+            result = regenerateCompOsAppPublicKey(*key, &metrics);
             if (!result.ok()) {
                 LOG(ERROR) << "Failed to regenerate CompOS public key: " << result.error();
             }
         } else {
             LOG(INFO) << "CompOS key cache validated successfully.";
         }
+
+        auto* key_cache_record = stats_reporter->GetOrCreateCompOsKeyCacheRecord();
+        key_cache_record->hashing_duration_ms = metrics.hashing_time_ms;
+        key_cache_record->validation_duration_ms = metrics.key_validation_time_ms;
+        key_cache_record->retrieval_duration_ms = metrics.key_retrieval_time_ms;
+        key_cache_record->regeneration_duration_ms = metrics.key_regeneration_time_ms;
+
+        key_cache_record->validation_status = metrics.key_validation_status;
+        key_cache_record->regeneration_status = metrics.key_regeneration_status;
     }
 
     bool digests_verified = false;
