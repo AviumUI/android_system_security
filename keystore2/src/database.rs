@@ -54,8 +54,8 @@ use crate::key_parameter::{KeyParameter, KeyParameterValue, Tag};
 use crate::ks_err;
 use crate::permission::KeyPermSet;
 use crate::utils::{
-    get_current_time_in_milliseconds, watchdog as wd, AndroidUserId, AppUid, Challenge,
-    SecureUserId, AID_USER_OFFSET,
+    AID_USER_OFFSET, AndroidUserId, AppUid, Challenge, SecureUserId,
+    get_current_time_in_milliseconds, watchdog as wd,
 };
 use crate::{
     error::{Error as KsError, ErrorCode, ResponseCode},
@@ -71,18 +71,17 @@ use android_security_metrics::aidl::android::security::metrics::{
 use android_system_keystore2::aidl::android::system::keystore2::{
     Domain::Domain, KeyDescriptor::KeyDescriptor,
 };
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use keystore2_crypto::ZVec;
 use log::info;
 #[cfg(not(test))]
 use rand::random;
 use rusqlite::{
-    params, params_from_iter,
+    Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter,
     types::FromSql,
     types::FromSqlResult,
     types::ToSqlOutput,
     types::{FromSqlError, Value, ValueRef},
-    Connection, OptionalExtension, ToSql, Transaction,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -611,11 +610,7 @@ impl KeyIdLockDb {
     /// lifecycle of the acquired lock.
     fn try_get(&self, key_id: i64) -> Option<KeyIdGuard> {
         let mut locked_keys = self.locked_keys.lock().unwrap();
-        if locked_keys.insert(key_id) {
-            Some(KeyIdGuard(key_id))
-        } else {
-            None
-        }
+        if locked_keys.insert(key_id) { Some(KeyIdGuard(key_id)) } else { None }
     }
 }
 
@@ -1189,64 +1184,108 @@ impl KeystoreDB {
         Ok(persistent_path_str)
     }
 
+    /// Executes a SQLite PRAGMA or statement closure, retrying on `SQLITE_BUSY` or `SQLITE_LOCKED`.
+    ///
+    /// On system startup, `KeystoreDB::new` / `make_connection` is called concurrently across
+    /// multiple threads and processes (such as the main Keystore2 daemon, background GC threads,
+    /// and worker threads/processes). Operations that modify SQLite global state (like `ATTACH DATABASE`
+    /// or `PRAGMA journal_mode = WAL`) acquire an exclusive lock on the database file. If another
+    /// connection is actively holding a lock or in the middle of a transaction, SQLite returns
+    /// `SQLITE_BUSY` or `SQLITE_LOCKED`.
+    ///
+    /// Retrying with fixed backoff allows concurrent initializers to wait for the active lock
+    /// holder to finish rather than crashing on startup.
+    fn execute_with_retry<F, T>(mut f: F) -> Result<T>
+    where
+        F: FnMut() -> Result<T, rusqlite::Error>,
+    {
+        let start = std::time::Instant::now();
+        loop {
+            match f() {
+                Ok(val) => break Ok(val),
+                Err(e) => {
+                    if start.elapsed() < Duration::from_secs(20)
+                        && matches!(
+                            e.sqlite_error_code(),
+                            Some(
+                                rusqlite::ErrorCode::DatabaseBusy
+                                    | rusqlite::ErrorCode::DatabaseLocked
+                            )
+                        )
+                    {
+                        std::thread::sleep(DB_BUSY_RETRY_INTERVAL);
+                        continue;
+                    } else {
+                        return Err(e.into());
+                    }
+                }
+            }
+        }
+    }
+
+    fn configure_journal_and_synchronous_mode(conn: &Connection) -> Result<()> {
+        // WAL mode requires writing to the shared memory (-shm) and write-ahead log (-wal)
+        // files during database connection startup (e.g. ATTACH). If the disk is completely
+        // full (including reserved blocks), this will fail and cause Keystore2 to crash.
+        //
+        // However, because Keystore2 is configured with the `reserved_disk` group in its init.rc
+        // file, it can utilize system reserved blocks. This ensures that under normal conditions
+        // where user storage is full but system reserved space is intact, Keystore2 will successfully
+        // open the database in WAL mode and avoid startup crash-loops.
+        let target_journal =
+            if keystore2_flags::wal_db_journalmode_v3() { "wal" } else { "delete" };
+
+        let current_mode: String = conn
+            .query_row("PRAGMA persistent.journal_mode;", params![], |row| row.get(0))
+            .unwrap_or_default();
+
+        let actual_mode = if current_mode.to_lowercase() != target_journal {
+            log::info!("Transitioning persistent db journal mode to {target_journal}");
+            let mode: String = Self::execute_with_retry(|| {
+                conn.query_row(
+                    &format!("PRAGMA persistent.journal_mode = {target_journal};"),
+                    params![],
+                    |row| row.get(0),
+                )
+            })
+            .context("Failed to set journal mode")?;
+            mode.to_lowercase()
+        } else {
+            current_mode.to_lowercase()
+        };
+
+        // Synchronous mode is connection-local and does not take a database file lock.
+        let synch_mode = if actual_mode == "wal" {
+            "NORMAL"
+        } else {
+            if target_journal == "wal" {
+                log::warn!(
+                    "Failed to transition to WAL mode (current: {}). Falling back to synchronous=EXTRA for safety.",
+                    actual_mode
+                );
+            }
+            "EXTRA"
+        };
+        conn.execute(&format!("PRAGMA persistent.synchronous = {synch_mode};"), params![])
+            .context("Failed to set synchronous mode")?;
+
+        Ok(())
+    }
+
     fn make_connection(persistent_file: &str) -> Result<Connection> {
         let conn =
             Connection::open_in_memory().context("Failed to initialize SQLite connection.")?;
 
-        loop {
-            if let Err(e) = conn
-                .execute("ATTACH DATABASE ? as persistent;", params![persistent_file])
-                .context("Failed to attach database persistent.")
-            {
-                if Self::is_locked_error(&e) {
-                    std::thread::sleep(DB_BUSY_RETRY_INTERVAL);
-                    continue;
-                } else {
-                    return Err(e);
-                }
-            }
-            break;
-        }
+        Self::execute_with_retry(|| {
+            conn.execute("ATTACH DATABASE ? as persistent;", params![persistent_file])
+        })
+        .context("Failed to attach database persistent.")?;
 
         // Drop the cache size from default (2M) to 0.5M
         conn.execute("PRAGMA persistent.cache_size = -500;", params![])
             .context("Failed to decrease cache size for persistent db")?;
 
-        if keystore2_flags::wal_db_journalmode_v3() {
-            // WAL mode requires writing to the shared memory (-shm) and write-ahead log (-wal)
-            // files during database connection startup (e.g. ATTACH). If the disk is completely
-            // full (including reserved blocks), this will fail and cause Keystore2 to crash.
-            //
-            // However, because Keystore2 is configured with the `reserved_disk` group in its init.rc
-            // file, it can utilize system reserved blocks. This ensures that under normal conditions
-            // where user storage is full but system reserved space is intact, Keystore2 will successfully
-            // open the database in WAL mode and avoid startup crash-loops.
-            log::info!("Enabling WAL mode for persistent db");
-            let mode: String = conn
-                .query_row("PRAGMA persistent.journal_mode = WAL;", params![], |row| row.get(0))
-                .context("Failed to set journal mode to WAL")?;
-            log::info!("Journal mode is: {}", mode);
-
-            if mode.to_lowercase() == "wal" {
-                log::info!("Setting synchronous=NORMAL");
-                conn.execute("PRAGMA persistent.synchronous = NORMAL;", params![])
-                    .context("Failed to set synchronous mode to NORMAL")?;
-            } else {
-                log::warn!("Failed to transition to WAL mode (current: {}). Falling back to synchronous=EXTRA for safety.", mode);
-                conn.execute("PRAGMA persistent.synchronous = EXTRA;", params![])
-                    .context("Failed to set synchronous mode to EXTRA (fallback)")?;
-            }
-        } else {
-            log::info!("Disabling WAL mode (setting to DELETE) for persistent db");
-            let mode: String = conn
-                .query_row("PRAGMA persistent.journal_mode = DELETE;", params![], |row| row.get(0))
-                .context("Failed to set journal mode to DELETE")?;
-            log::info!("Journal mode is: {}", mode);
-
-            log::info!("Setting synchronous=EXTRA");
-            conn.execute("PRAGMA persistent.synchronous = EXTRA;", params![])
-                .context("Failed to set synchronous mode to EXTRA")?;
-        }
+        Self::configure_journal_and_synchronous_mode(&conn)?;
 
         Ok(conn)
     }
