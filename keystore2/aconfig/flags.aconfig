@@ -100,3 +100,10 @@ flag {
   is_fixed_read_only: true
 }
 
+flag {
+  name: "x25519_algorithm_name"
+  namespace: "hardware_backed_security"
+  description: "Enable support for X25519 algorithm name in AndroidKeyStore provider"
+  bug: "545456194"
+  is_fixed_read_only: true
+}
