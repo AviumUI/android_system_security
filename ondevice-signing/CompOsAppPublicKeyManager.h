@@ -20,5 +20,9 @@
 
 #include "SigningKey.h"
 
-android::base::Result<void> validateCompOsAppPublicKey(SigningKey& signingKey);
-android::base::Result<void> regenerateCompOsAppPublicKey(SigningKey& signingKey);
+#include <verified_dex2oat/key_cache.h>
+
+android::base::Result<void> validateCompOsAppPublicKey(
+        SigningKey& signingKey, ACompOs_KeyCache_OdsignMetrics* outMetrics = nullptr);
+android::base::Result<void> regenerateCompOsAppPublicKey(
+        SigningKey& signingKey, ACompOs_KeyCache_OdsignMetrics* outMetrics = nullptr);
