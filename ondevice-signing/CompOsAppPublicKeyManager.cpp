@@ -65,9 +65,10 @@ ACompOs_KeyCache_Status sign_cb(void* user_data, const uint8_t* data, size_t len
 
 }  // namespace
 
-android::base::Result<void> validateCompOsAppPublicKey(SigningKey& signingKey) {
-    auto status =
-        ACompOs_KeyCache_validate(ACOMPOS_KEY_CACHE_TYPE_VERIFIED_DEX2OAT, verify_cb, &signingKey);
+android::base::Result<void> validateCompOsAppPublicKey(
+        SigningKey& signingKey, ACompOs_KeyCache_OdsignMetrics* outMetrics) {
+    auto status = ACompOs_KeyCache_validate(
+            ACOMPOS_KEY_CACHE_TYPE_VERIFIED_DEX2OAT, verify_cb, &signingKey, outMetrics);
 
     if (status == ACOMPOS_KEY_CACHE_STATUS_SUCCESS) {
         return {};
@@ -76,9 +77,10 @@ android::base::Result<void> validateCompOsAppPublicKey(SigningKey& signingKey) {
     return Errorf("Failed to validate CompOS key cache: status %d", static_cast<int>(status));
 }
 
-android::base::Result<void> regenerateCompOsAppPublicKey(SigningKey& signingKey) {
-    auto status =
-        ACompOs_KeyCache_regenerate(ACOMPOS_KEY_CACHE_TYPE_VERIFIED_DEX2OAT, sign_cb, &signingKey);
+android::base::Result<void> regenerateCompOsAppPublicKey(
+        SigningKey& signingKey, ACompOs_KeyCache_OdsignMetrics* outMetrics) {
+    auto status = ACompOs_KeyCache_regenerate(
+            ACOMPOS_KEY_CACHE_TYPE_VERIFIED_DEX2OAT, sign_cb, &signingKey, outMetrics);
 
     if (status == ACOMPOS_KEY_CACHE_STATUS_SUCCESS) {
         return {};
